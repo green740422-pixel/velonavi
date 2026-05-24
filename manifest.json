@@ -1,0 +1,28 @@
+{
+  "name": "VELONAV 자전거 네비게이션",
+  "short_name": "VELONAV",
+  "description": "자전거 전용 GPS 네비게이션 앱",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080d0b",
+  "theme_color": "#2eff96",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["navigation", "sports", "travel"],
+  "screenshots": [],
+  "prefer_related_applications": false
+}

@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2eff96">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VELONAV">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="자전거 전용 GPS 네비게이션 앱">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>VELONAV</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+<style>
+/* ══════════════════════════════
+   DESIGN TOKENS
+══════════════════════════════ */
+:root {
+  --bg:        #f4f7f5;
+  --surf:      #ffffff;
+  --surf2:     #eef3f0;
+  --green:     #00a86b;
+  --green-d:   #007a4d;
+  --green-glow:rgba(0,168,107,0.2);
+  --amber:     #e07b00;
+  --red:       #e03040;
+  --blue:      #2196c4;
+  --text:      #1a2e22;
+  --muted:     #7a9e8a;
+  --border:    #d4e6da;
+  --safe-b:    env(safe-area-inset-bottom, 0px);
+}
+
+/* ══════════════════════════════
+   RESET / BASE
+══════════════════════════════ */
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);
+  font-family:'DM Sans',sans-serif;overflow:hidden;touch-action:manipulation}
+
+/* ══════════════════════════════
+   APP SHELL
+══════════════════════════════ */
+#app{display:flex;flex-direction:column;height:100dvh;
+  max-width:520px;margin:0 auto;position:relative;overflow:hidden}
+
+/* ══════════════════════════════
+   SPLASH / LOADING
+══════════════════════════════ */
+#splash{
+  position:fixed;inset:0;z-index:9999;
+  background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  transition:opacity .5s ease;
+}
+#splash.hide{opacity:0;pointer-events:none}
+
+.splash-logo{
+  font-family:'Bebas Neue',sans-serif;font-size:52px;letter-spacing:8px;
+  color:var(--green);text-shadow:0 0 40px var(--green-glow);
+}
+.splash-wheel{
+  width:64px;height:64px;border:3px solid var(--border);
+  border-top-color:var(--green);border-radius:50%;
+  animation:spin .7s linear infinite;
+}
+.splash-sub{font-family:'DM Mono',monospace;font-size:12px;
+  color:var(--muted);letter-spacing:3px;text-transform:uppercase}
+
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ══════════════════════════════
+   HEADER
+══════════════════════════════ */
+#hdr{
+  position:absolute;top:0;left:0;right:0;z-index:700;
+  padding:max(14px,env(safe-area-inset-top)) 16px 12px;
+  display:flex;align-items:center;justify-content:space-between;
+  background:linear-gradient(to bottom,rgba(244,247,245,.97) 65%,transparent);
+  pointer-events:none;
+}
+#hdr > *{pointer-events:auto}
+
+.logo{font-family:'Bebas Neue',sans-serif;font-size:24px;
+  letter-spacing:4px;color:var(--green);display:flex;align-items:center;gap:8px}
+.logo-wheel{
+  width:28px;height:28px;border:2.5px solid var(--green);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;font-size:13px;
+  animation:wheelspin 5s linear infinite;
+  box-shadow:0 0 12px var(--green-glow);
+}
+@keyframes wheelspin{to{transform:rotate(360deg)}}
+
+.gps-pill{
+  display:flex;align-items:center;gap:6px;
+  background:var(--surf);border:1px solid var(--border);
+  border-radius:20px;padding:6px 13px;
+  font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);
+  cursor:pointer;transition:all .2s;user-select:none;
+}
+.gps-pill.on{border-color:var(--green-d);color:var(--green)}
+.gps-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.gps-pill.on .gps-dot{background:var(--green);animation:blink 1.5s ease-in-out infinite;
+  box-shadow:0 0 6px var(--green)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ══════════════════════════════
+   MAP
+══════════════════════════════ */
+#map{position:absolute;inset:0;z-index:1}
+#map .leaflet-control-zoom,
+#map .leaflet-control-attribution{display:none}
+
+/* ══════════════════════════════
+   SPEED HUD (top-right overlay)
+══════════════════════════════ */
+#hud{
+  position:absolute;top:68px;right:12px;z-index:600;
+  display:flex;flex-direction:column;gap:8px;
+  opacity:0;pointer-events:none;transition:opacity .3s;
+}
+#hud.show{opacity:1}
+
+.hud-card{
+  background:rgba(255,255,255,.92);border:1px solid var(--border);
+  border-radius:14px;padding:10px 14px;text-align:center;
+  backdrop-filter:blur(14px);min-width:80px;
+  box-shadow:0 2px 12px rgba(0,0,0,.08);
+}
+.hud-lbl{font-family:'DM Mono',monospace;font-size:9px;
+  letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.hud-val{font-family:'Bebas Neue',sans-serif;font-size:34px;
+  line-height:1;color:var(--green);text-shadow:0 0 14px var(--green-glow)}
+.hud-val.sm{font-size:22px}
+.hud-val.amber{color:var(--amber)}
+.hud-unit{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted)}
+
+/* ══════════════════════════════
+   TURN BANNER
+══════════════════════════════ */
+#turn{
+  position:absolute;top:68px;left:12px;right:100px;z-index:600;
+  background:rgba(255,255,255,.95);border:1px solid var(--green-d);
+  border-radius:16px;padding:12px 14px;
+  display:none;align-items:center;gap:12px;
+  backdrop-filter:blur(14px);
+  box-shadow:0 4px 28px rgba(0,0,0,.12),0 0 0 1px rgba(0,168,107,.12);
+}
+#turn.show{display:flex;animation:slideDown .25s ease}
+@keyframes slideDown{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+.turn-arrow{
+  width:46px;height:46px;border-radius:12px;
+  background:rgba(46,255,150,.1);border:1px solid var(--green-d);
+  display:flex;align-items:center;justify-content:center;
+  font-size:24px;flex-shrink:0;color:var(--green);
+}
+.turn-dist{font-family:'Bebas Neue',sans-serif;font-size:26px;
+  color:var(--green);line-height:1}
+.turn-street{font-size:12px;color:var(--text);margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.turn-nxt{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);margin-top:3px}
+
+/* ══════════════════════════════
+   MAP CONTROLS
+══════════════════════════════ */
+#map-ctrl{
+  position:absolute;z-index:600;
+  display:flex;flex-direction:column;gap:8px;
+  transition:bottom .35s cubic-bezier(.32,.72,0,1);
+}
+.mc-btn{
+  width:44px;height:44px;background:rgba(255,255,255,.92);
+  border:1px solid var(--border);border-radius:12px;
+  color:var(--muted);font-size:18px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:all .15s;backdrop-filter:blur(10px);
+  box-shadow:0 2px 8px rgba(0,0,0,.1);
+}
+.mc-btn:active,.mc-btn.on{border-color:var(--green-d);color:var(--green)}
+
+/* ══════════════════════════════
+   BOTTOM SHEET
+══════════════════════════════ */
+#sheet{
+  position:absolute;bottom:0;left:0;right:0;z-index:500;
+  background:var(--bg);border-top:1px solid var(--border);
+  border-radius:20px 20px 0 0;
+  transition:transform .35s cubic-bezier(.32,.72,0,1);
+  max-height:88dvh;display:flex;flex-direction:column;
+}
+#sheet.collapsed{transform:translateY(calc(100% - 56px))}
+
+.sheet-drag{
+  width:38px;height:4px;background:var(--border);border-radius:2px;
+  margin:10px auto 0;cursor:pointer;flex-shrink:0;
+}
+
+#sheet-body{overflow-y:auto;padding:12px 16px;flex:1;
+  padding-bottom:calc(68px + var(--safe-b))}
+#sheet-body::-webkit-scrollbar{display:none}
+
+/* ══════════════════════════════
+   BOTTOM NAV
+══════════════════════════════ */
+#nav-bar{
+  position:absolute;bottom:0;left:0;right:0;z-index:700;
+  background:rgba(255,255,255,.97);border-top:1px solid var(--border);
+  padding:10px 0 calc(10px + var(--safe-b));
+  display:grid;grid-template-columns:repeat(4,1fr);
+  backdrop-filter:blur(14px);
+  box-shadow:0 -2px 12px rgba(0,0,0,.06);
+}
+.tab-btn{
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:8px 4px;cursor:pointer;border:none;background:transparent;
+  color:var(--muted);font-family:'DM Sans',sans-serif;font-size:10px;
+  border-radius:10px;margin:0 4px;transition:all .15s;
+}
+.tab-btn .ti{font-size:20px;line-height:1}
+.tab-btn.active{color:var(--green);background:rgba(46,255,150,.07)}
+
+/* ══════════════════════════════
+   SHARED UI ATOMS
+══════════════════════════════ */
+.sec-lbl{
+  font-family:'DM Mono',monospace;font-size:10px;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted);margin-bottom:10px;
+}
+
+.nav-input{
+  width:100%;background:var(--surf);border:1px solid var(--border);
+  border-radius:12px;padding:13px 14px 13px 38px;
+  color:var(--text);font-family:'DM Sans',sans-serif;font-size:14px;
+  outline:none;transition:border-color .2s,box-shadow .2s;
+}
+.nav-input::placeholder{color:var(--muted)}
+.nav-input:focus{border-color:var(--green-d);box-shadow:0 0 0 3px rgba(46,255,150,.07)}
+
+.input-wrap{position:relative;margin-bottom:10px}
+.i-icon{position:absolute;left:13px;top:50%;transform:translateY(-50%);
+  font-size:14px;pointer-events:none}
+
+/* Autocomplete dropdown */
+#ac-box{
+  position:absolute;top:100%;left:0;right:0;z-index:800;
+  background:var(--surf);border:1px solid var(--border);
+  border-top:none;border-radius:0 0 12px 12px;
+  max-height:210px;overflow-y:auto;display:none;
+}
+#ac-box::-webkit-scrollbar{display:none}
+.ac-row{
+  padding:11px 14px;font-size:13px;cursor:pointer;
+  display:flex;align-items:center;gap:10px;
+  border-bottom:1px solid var(--border);transition:background .1s;
+}
+.ac-row:last-child{border-bottom:none}
+.ac-row:active{background:var(--surf2)}
+.ac-ico{font-size:16px;flex-shrink:0}
+.ac-name{font-weight:500}
+.ac-addr{font-size:11px;color:var(--muted);margin-top:2px}
+
+/* Route mode buttons */
+.mode-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.mode-btn{
+  padding:11px 6px;border-radius:12px;border:1px solid var(--border);
+  background:var(--surf);color:var(--muted);cursor:pointer;
+  text-align:center;transition:all .2s;font-family:'DM Sans',sans-serif;
+}
+.mode-btn .mi{font-size:20px;display:block;margin-bottom:3px}
+.mode-btn .mn{font-size:11px;font-weight:600;display:block;color:var(--text)}
+.mode-btn .ms{font-size:10px;font-family:'DM Mono',monospace;color:var(--muted);display:block;margin-top:1px}
+.mode-btn.sel{border-color:var(--green-d);background:rgba(46,255,150,.07)}
+.mode-btn.sel .mn{color:var(--green)}
+
+/* Route option cards */
+.route-card{
+  background:var(--surf);border:1px solid var(--border);border-radius:14px;
+  padding:13px 14px;display:flex;align-items:center;gap:12px;
+  cursor:pointer;margin-bottom:8px;transition:all .15s;
+}
+.route-card.sel{border-color:var(--green-d);background:rgba(46,255,150,.04)}
+.route-card:active{transform:scale(.99)}
+.rc-bar{width:4px;height:44px;border-radius:2px;flex-shrink:0}
+.rc-name{font-weight:600;font-size:14px}
+.rc-meta{display:flex;gap:10px;margin-top:4px}
+.rc-meta span{font-family:'DM Mono',monospace;font-size:11px;color:var(--muted)}
+.rc-meta strong{color:var(--text)}
+.rc-check{color:var(--green);font-size:18px;margin-left:auto;flex-shrink:0}
+
+/* Start / Stop CTA */
+#cta{
+  width:100%;padding:17px;border-radius:16px;border:none;
+  background:var(--green);color:var(--bg);
+  font-family:'Bebas Neue',sans-serif;font-size:21px;letter-spacing:3px;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;
+  margin-top:14px;position:relative;overflow:hidden;
+  box-shadow:0 4px 22px rgba(46,255,150,.22);transition:all .2s;
+}
+#cta::before{content:'';position:absolute;inset:0;
+  background:linear-gradient(135deg,rgba(255,255,255,.15) 0%,transparent 60%)}
+#cta:active{transform:scale(.98)}
+#cta.stop{background:var(--red);box-shadow:0 4px 22px rgba(255,64,85,.28)}
+
+/* Stats grid */
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.stat-card{
+  background:var(--surf);border:1px solid var(--border);
+  border-radius:14px;padding:14px 12px;
+}
+.sc-lbl{font-family:'DM Mono',monospace;font-size:9px;
+  letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.sc-val{font-family:'Bebas Neue',sans-serif;font-size:28px;color:var(--green);line-height:1}
+.sc-val.amber{color:var(--amber)}
+.sc-unit{font-family:'DM Mono',monospace;font-size:9px;color:var(--muted);margin-top:2px}
+
+/* Elevation chart */
+.elev-wrap{
+  background:var(--surf);border:1px solid var(--border);
+  border-radius:14px;padding:14px;margin-bottom:14px;
+}
+
+/* History items */
+.hist-item{
+  background:var(--surf);border:1px solid var(--border);border-radius:14px;
+  padding:13px 14px;margin-bottom:8px;
+  display:flex;align-items:center;gap:12px;
+  animation:fadeIn .3s ease;
+}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.hist-icon{
+  width:42px;height:42px;border-radius:11px;
+  background:rgba(46,255,150,.08);border:1px solid var(--green-d);
+  display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;
+}
+.hist-name{font-weight:600;font-size:14px}
+.hist-meta{display:flex;gap:10px;margin-top:3px}
+.hist-meta span{font-family:'DM Mono',monospace;font-size:11px;color:var(--muted)}
+.hist-del{margin-left:auto;background:none;border:none;
+  color:var(--muted);font-size:18px;cursor:pointer;padding:4px;transition:color .15s}
+.hist-del:active{color:var(--red)}
+
+/* Saved places */
+.saved-item{
+  background:var(--surf);border:1px solid var(--border);border-radius:14px;
+  padding:13px 14px;margin-bottom:8px;
+  display:flex;align-items:center;gap:12px;cursor:pointer;transition:all .15s;
+}
+.saved-item:active{border-color:var(--green-d)}
+.sv-icon{font-size:22px;flex-shrink:0}
+.sv-name{font-weight:600;font-size:14px}
+.sv-addr{font-size:12px;color:var(--muted);margin-top:2px}
+
+/* Settings */
+.set-row{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 0;border-bottom:1px solid var(--border);
+}
+.set-row:last-child{border-bottom:none}
+.set-lbl{font-size:14px;font-weight:500}
+.set-sub{font-size:12px;color:var(--muted);margin-top:2px}
+
+.toggle{
+  width:50px;height:28px;background:var(--border);border-radius:14px;
+  cursor:pointer;position:relative;transition:background .2s;border:none;flex-shrink:0;
+}
+.toggle.on{background:var(--green-d)}
+.toggle::after{
+  content:'';position:absolute;width:22px;height:22px;
+  background:var(--muted);border-radius:50%;top:3px;left:3px;transition:all .2s;
+}
+.toggle.on::after{left:25px;background:var(--green)}
+
+.sel-ctrl{
+  background:var(--surf2);border:1px solid var(--border);border-radius:8px;
+  padding:6px 10px;color:var(--text);font-family:'DM Mono',monospace;font-size:12px;outline:none;
+}
+
+/* Toast */
+#toast{
+  position:fixed;bottom:76px;left:50%;transform:translateX(-50%) translateY(10px);
+  background:var(--text);color:var(--bg);border:none;border-radius:12px;
+  padding:10px 18px;font-size:13px;z-index:9990;
+  opacity:0;transition:all .3s;pointer-events:none;white-space:nowrap;
+  box-shadow:0 4px 20px rgba(0,0,0,.2);
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Install banner */
+#install-bar{
+  position:fixed;top:0;left:0;right:0;z-index:8000;
+  background:var(--green);color:var(--bg);
+  padding:12px 16px;display:none;align-items:center;justify-content:space-between;
+  font-weight:600;font-size:14px;
+  box-shadow:0 2px 16px rgba(46,255,150,.3);
+}
+#install-bar.show{display:flex}
+#install-bar button{
+  background:var(--bg);color:var(--green);border:none;border-radius:8px;
+  padding:7px 14px;font-family:'DM Mono',monospace;font-size:12px;
+  font-weight:600;cursor:pointer;letter-spacing:1px;
+}
+/* ── PERMISSION MODAL ── */
+#perm-modal{
+  position:fixed;inset:0;z-index:9995;
+  display:flex;align-items:flex-end;justify-content:center;
+  transition:opacity .2s;
+}
+.pm-backdrop{
+  position:absolute;inset:0;
+  background:rgba(0,0,0,.4);
+  backdrop-filter:blur(4px);
+}
+.pm-box{
+  position:relative;z-index:1;
+  background:var(--surf);
+  border-radius:24px 24px 0 0;
+  padding:28px 24px 36px;
+  width:100%;max-width:520px;
+  box-shadow:0 -8px 40px rgba(0,0,0,.15);
+  animation:slideUp .3s cubic-bezier(.32,.72,0,1);
+}
+@keyframes slideUp{from{transform:translateY(100%)}to{transform:none}}
+
+.pm-icon{font-size:40px;text-align:center;margin-bottom:12px}
+.pm-title{
+  font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:2px;
+  color:var(--text);text-align:center;margin-bottom:6px;
+}
+.pm-desc{
+  font-size:14px;color:var(--muted);text-align:center;
+  line-height:1.6;margin-bottom:20px;
+}
+.pm-steps{
+  background:var(--surf2);border-radius:14px;
+  padding:14px 16px;margin-bottom:20px;
+  display:flex;flex-direction:column;gap:12px;
+}
+.pm-step{
+  display:flex;align-items:flex-start;gap:12px;font-size:14px;
+}
+.pm-num{
+  width:24px;height:24px;border-radius:50%;
+  background:var(--green);color:white;
+  display:flex;align-items:center;justify-content:center;
+  font-family:'DM Mono',monospace;font-size:11px;font-weight:700;
+  flex-shrink:0;margin-top:1px;
+}
+.pm-btn{
+  width:100%;padding:15px;border-radius:14px;border:none;
+  background:var(--green);color:white;
+  font-family:'Bebas Neue',sans-serif;font-size:20px;letter-spacing:2px;
+  cursor:pointer;margin-bottom:10px;
+  box-shadow:0 4px 16px var(--green-glow);
+}
+.pm-close{
+  width:100%;padding:12px;border-radius:14px;
+  border:1px solid var(--border);background:transparent;
+  color:var(--muted);font-size:14px;cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<!-- ─── SPLASH ─── -->
+<div id="splash">
+  <div class="splash-wheel"></div>
+  <div class="splash-logo">VELONAV</div>
+  <div class="splash-sub">자전거 GPS 내비게이션</div>
+</div>
+
+<!-- ─── INSTALL BANNER ─── -->
+<div id="install-bar">
+  <span>🚲 홈 화면에 앱 추가하기</span>
+  <button id="install-btn">설치</button>
+</div>
+
+<!-- ─── APP ─── -->
+<div id="app">
+  <!-- Header -->
+  <div id="hdr">
+    <div class="logo">
+      <div class="logo-wheel">🚲</div>
+      VELONAV
+    </div>
+    <div class="gps-pill" id="gps-pill" onclick="toggleGPS()">
+      <div class="gps-dot"></div>
+      <span id="gps-txt">GPS 비활성</span>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div id="map"></div>
+
+  <!-- Speed HUD -->
+  <div id="hud">
+    <div class="hud-card">
+      <div class="hud-lbl">속도</div>
+      <div class="hud-val" id="h-speed">0.0</div>
+      <div class="hud-unit">km/h</div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-lbl">거리</div>
+      <div class="hud-val sm amber" id="h-dist">0.00</div>
+      <div class="hud-unit">km</div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-lbl">시간</div>
+      <div class="hud-val sm" id="h-time">00:00</div>
+    </div>
+  </div>
+
+  <!-- Turn Banner -->
+  <div id="turn">
+    <div class="turn-arrow" id="t-icon">↑</div>
+    <div>
+      <div class="turn-dist" id="t-dist">—</div>
+      <div class="turn-street" id="t-street">경로 계산 중…</div>
+      <div class="turn-nxt" id="t-nxt"></div>
+    </div>
+  </div>
+
+  <!-- Map Controls -->
+  <div id="map-ctrl" style="right:12px;bottom:200px">
+    <button class="mc-btn" onclick="centerUser()" title="내 위치">📍</button>
+    <button class="mc-btn" onclick="map.setZoom(map.getZoom()+1)">＋</button>
+    <button class="mc-btn" onclick="map.setZoom(map.getZoom()-1)">－</button>
+  </div>
+
+  <!-- Bottom Sheet -->
+  <div id="sheet" class="collapsed">
+    <div class="sheet-drag" onclick="toggleSheet()"></div>
+    <div id="sheet-body"></div>
+  </div>
+
+  <!-- Bottom Nav -->
+  <div id="nav-bar">
+    <button class="tab-btn active" data-t="nav"   onclick="goTab('nav')">  <span class="ti">🗺️</span>네비</button>
+    <button class="tab-btn"        data-t="stats" onclick="goTab('stats')"><span class="ti">📊</span>통계</button>
+    <button class="tab-btn"        data-t="hist"  onclick="goTab('hist')"> <span class="ti">🕐</span>기록</button>
+    <button class="tab-btn"        data-t="set"   onclick="goTab('set')">  <span class="ti">⚙️</span>설정</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ════════════════════════════════════════
+   STATE
+════════════════════════════════════════ */
+let map, uMarker, uCircle, dMarker, routeLine;
+let uLat = 37.5447, uLng = 127.0557;
+let watchId = null, gpsOn = false;
+let navigating = false;
+let navTick = null, elapsed = 0, rideDist = 0, lastPos = null;
+let maxSpeed = 0, totalElev = 0;
+let curTab = 'nav', sheetOpen = true;
+let selMode = 'bike', selRoute = 1;
+let destLat = null, destLng = null, destName = '';
+let turnIdx = 0;
+let deferredInstall = null;
+
+// Settings (persisted)
+let cfg = JSON.parse(localStorage.getItem('vn_cfg') || JSON.stringify({
+  voice: true, speedWarn: false, dark: true, unit: 'km', autoGps: false
+}));
+
+// Ride history
+let history = JSON.parse(localStorage.getItem('vn_history') || '[]');
+
+// Saved places
+const SAVED = [
+  { icon:'🏠', name:'집',    lat:37.5447, lng:127.0557, addr:'서울 성동구 성수동' },
+  { icon:'💼', name:'회사',  lat:37.5012, lng:127.0396, addr:'서울 강남구 테헤란로' },
+  { icon:'🌿', name:'서울숲',lat:37.5441, lng:127.0374, addr:'서울 성동구 뚝섬로' },
+  { icon:'☕', name:'단골 카페',lat:37.546, lng:127.039, addr:'서울 성동구 서울숲길' },
+];
+
+const ROUTES = [
+  {id:1, name:'최단 경로',    dist:'4.2km', time:'18분', elev:'↑32m', color:'#2eff96'},
+  {id:2, name:'자전거 도로',  dist:'5.1km', time:'22분', elev:'↑18m', color:'#ffb830'},
+  {id:3, name:'경치 좋은 경로',dist:'6.8km', time:'29분', elev:'↑67m', color:'#7c8ff7'},
+];
+
+const TURNS = [
+  {icon:'↑',dist:'250m',street:'자전거로 직진',            nxt:'다음: 왕십리로 좌회전'},
+  {icon:'←',dist:'140m',street:'왕십리로 좌회전',          nxt:'다음: 마장로 우회전'},
+  {icon:'→',dist:'90m', street:'마장로 우회전',            nxt:'다음: 목적지 도착'},
+  {icon:'🏁',dist:'30m', street:'목적지에 도착합니다',      nxt:'안내 종료'},
+];
+
+/* ════════════════════════════════════════
+   MAP INIT
+════════════════════════════════════════ */
+window.addEventListener('load', () => {
+  map = L.map('map', { center:[uLat,uLng], zoom:15, zoomControl:false, attributionControl:false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(map);
+
+  const uIcon = L.divIcon({
+    html:`<div style="width:18px;height:18px;border-radius:50%;background:#00a86b;border:3px solid #ffffff;box-shadow:0 0 0 2px #00a86b,0 2px 8px rgba(0,168,107,0.5)"></div>`,
+    iconSize:[18,18], iconAnchor:[9,9], className:''
+  });
+  uMarker = L.marker([uLat,uLng], {icon:uIcon, zIndexOffset:1000}).addTo(map);
+  uCircle = L.circle([uLat,uLng], {radius:25, color:'#00a86b', fillColor:'#00a86b', fillOpacity:.1, weight:1.5}).addTo(map);
+
+  map.on('click', e => { if(!navigating) pickDest(e.latlng.lat, e.latlng.lng, `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`); });
+
+  renderSheet();
+  updateMapCtrlPos();
+  map.on('resize', updateMapCtrlPos);
+
+  // ✅ GPS 자동 활성화 — 스플래시 종료 후 즉시 요청
+  setTimeout(toggleGPS, 800);
+
+  // Splash out
+  setTimeout(() => {
+    document.getElementById('splash').classList.add('hide');
+    expandSheet();
+  }, 1400);
+
+  // Service Worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  }
+});
+
+function updateMapCtrlPos() {
+  const el = document.getElementById('map-ctrl');
+  const sheetH = sheetOpen ? 0 : 0;
+  el.style.bottom = (72 + 60) + 'px'; // above nav bar
+}
+
+/* ════════════════════════════════════════
+   GPS
+════════════════════════════════════════ */
+async function toggleGPS() {
+  if (!navigator.geolocation) { showPermModal('nosupport'); return; }
+
+  if (gpsOn) {
+    navigator.geolocation.clearWatch(watchId);
+    gpsOn = false;
+    document.getElementById('gps-pill').classList.remove('on');
+    document.getElementById('gps-txt').textContent = 'GPS 비활성';
+    toast('GPS 비활성화됨');
+    return;
+  }
+
+  // ── 권한 상태 먼저 확인 ──
+  if (navigator.permissions) {
+    try {
+      const perm = await navigator.permissions.query({ name: 'geolocation' });
+      if (perm.state === 'denied') {
+        showPermModal('denied'); return;
+      }
+      // 권한 상태 변화 감지
+      perm.onchange = () => {
+        if (perm.state === 'granted' && !gpsOn) toggleGPS();
+      };
+    } catch(e) {}
+  }
+
+  document.getElementById('gps-txt').textContent = '탐색 중…';
+  toast('📡 GPS 신호 탐색 중…');
+
+  watchId = navigator.geolocation.watchPosition(
+    pos => onGPS(pos),
+    err => {
+      if (err.code === 1) {
+        // PERMISSION_DENIED
+        showPermModal('denied');
+      } else if (err.code === 2) {
+        toast('📡 GPS 신호가 약합니다. 실외로 이동해주세요');
+      } else {
+        toast('GPS 연결 시간이 초과됐습니다. 다시 시도해주세요');
+      }
+      document.getElementById('gps-txt').textContent = 'GPS 비활성';
+    },
+    { enableHighAccuracy:true, maximumAge:2000, timeout:15000 }
+  );
+}
+
+/* ── 권한 거부 안내 모달 ── */
+function showPermModal(type) {
+  const existing = document.getElementById('perm-modal');
+  if (existing) existing.remove();
+
+  const isAndroid = /android/i.test(navigator.userAgent);
+  const isIOS = /iphone|ipad/i.test(navigator.userAgent);
+
+  let steps = '';
+  if (type === 'denied') {
+    if (isAndroid) {
+      steps = `
+        <div class="pm-step"><span class="pm-num">1</span><div>Chrome 주소창 왼쪽 <strong>🔒 자물쇠</strong> 아이콘 탭</div></div>
+        <div class="pm-step"><span class="pm-num">2</span><div><strong>권한</strong> 선택</div></div>
+        <div class="pm-step"><span class="pm-num">3</span><div><strong>위치</strong> → <strong>허용</strong> 선택</div></div>
+        <div class="pm-step"><span class="pm-num">4</span><div>페이지 <strong>새로고침</strong> 후 GPS 버튼 탭</div></div>`;
+    } else if (isIOS) {
+      steps = `
+        <div class="pm-step"><span class="pm-num">1</span><div>아이폰 <strong>설정</strong> 앱 열기</div></div>
+        <div class="pm-step"><span class="pm-num">2</span><div><strong>개인 정보 보호</strong> → <strong>위치 서비스</strong></div></div>
+        <div class="pm-step"><span class="pm-num">3</span><div><strong>Safari/Chrome</strong> 찾아서 <strong>앱 사용 중</strong> 선택</div></div>
+        <div class="pm-step"><span class="pm-num">4</span><div>앱으로 돌아와 GPS 버튼 탭</div></div>`;
+    } else {
+      steps = `
+        <div class="pm-step"><span class="pm-num">1</span><div>주소창 왼쪽 <strong>🔒 자물쇠</strong> 클릭</div></div>
+        <div class="pm-step"><span class="pm-num">2</span><div><strong>위치</strong> → <strong>허용</strong> 선택</div></div>
+        <div class="pm-step"><span class="pm-num">3</span><div>페이지 <strong>새로고침(F5)</strong> 후 다시 시도</div></div>`;
+    }
+  } else {
+    steps = `<div class="pm-step"><span class="pm-num">!</span><div>이 기기는 GPS를 지원하지 않습니다</div></div>`;
+  }
+
+  const modal = document.createElement('div');
+  modal.id = 'perm-modal';
+  modal.innerHTML = `
+    <div class="pm-backdrop" onclick="closePermModal()"></div>
+    <div class="pm-box">
+      <div class="pm-icon">📍</div>
+      <div class="pm-title">위치 권한이 필요해요</div>
+      <div class="pm-desc">GPS 내비게이션을 사용하려면<br>위치 접근을 허용해주세요</div>
+      <div class="pm-steps">${steps}</div>
+      <button class="pm-btn" onclick="closePermModal();toggleGPS()">다시 시도</button>
+      <button class="pm-close" onclick="closePermModal()">닫기</button>
+    </div>`;
+  document.body.appendChild(modal);
+}
+
+function closePermModal() {
+  const m = document.getElementById('perm-modal');
+  if (m) { m.style.opacity='0'; setTimeout(()=>m.remove(), 200); }
+}
+
+function onGPS(pos) {
+  const {latitude:lat, longitude:lng, speed} = pos.coords;
+  uLat = lat; uLng = lng;
+
+  if (!gpsOn) {
+    gpsOn = true;
+    document.getElementById('gps-pill').classList.add('on');
+    document.getElementById('gps-txt').textContent = 'GPS 활성';
+    map.setView([lat,lng], 15);
+    toast('📍 내 위치를 찾았어요!');
+  }
+
+  uMarker.setLatLng([lat,lng]);
+  uCircle.setLatLng([lat,lng]);
+
+  if (navigating) {
+    if (lastPos) {
+      const d = haversine(lastPos[0],lastPos[1],lat,lng);
+      rideDist += d;
+      document.getElementById('h-dist').textContent = rideDist.toFixed(2);
+    }
+    lastPos = [lat,lng];
+    const spd = speed != null ? (speed*3.6) : (12+Math.random()*10);
+    maxSpeed = Math.max(maxSpeed, spd);
+    document.getElementById('h-speed').textContent = spd.toFixed(1);
+    if (cfg.autoCenter) map.panTo([lat,lng]);
+  }
+}
+
+function centerUser() { map.setView([uLat,uLng],15); }
+
+/* ════════════════════════════════════════
+   DESTINATION & SEARCH
+════════════════════════════════════════ */
+function pickDest(lat, lng, name) {
+  destLat=lat; destLng=lng; destName=name;
+
+  if (dMarker) map.removeLayer(dMarker);
+  dMarker = L.marker([lat,lng], {
+    icon: L.divIcon({ html:'<div style="font-size:28px;line-height:1">📍</div>', iconSize:[28,34], iconAnchor:[14,34], className:'' })
+  }).addTo(map);
+
+  if (routeLine) map.removeLayer(routeLine);
+  const mid = [(uLat+lat)/2+.003, (uLng+lng)/2-.002];
+  routeLine = L.polyline([[uLat,uLng], mid, [lat,lng]], {
+    color:'#00a86b', weight:5, opacity:.75, dashArray:'10 6'
+  }).addTo(map);
+
+  map.fitBounds([[uLat,uLng],[lat,lng]], {padding:[60,60]});
+
+  const inp = document.getElementById('di');
+  if (inp) inp.value = name.length>44 ? name.slice(0,44)+'…' : name;
+  toast('목적지 설정 완료 🎯');
+}
+
+let acTimer = null;
+function onDest(val) {
+  clearTimeout(acTimer);
+  const box = document.getElementById('ac-box');
+  if (!box) return;
+  if (val.length < 2) { box.innerHTML=''; box.style.display='none'; return; }
+
+  acTimer = setTimeout(async () => {
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(val)}&format=json&limit=5&countrycodes=kr&accept-language=ko`,
+        { headers:{'Accept-Language':'ko'} }
+      );
+      const d = await r.json();
+      box.innerHTML = '';
+      if (!d.length) {
+        box.innerHTML = `<div class="ac-row"><span class="ac-ico">🔍</span><div><div class="ac-name">결과 없음</div></div></div>`;
+        box.style.display='block'; return;
+      }
+      d.forEach(it => {
+        const nm = it.name || it.display_name.split(',')[0];
+        const row = document.createElement('div');
+        row.className = 'ac-row';
+        row.innerHTML = `<span class="ac-ico">📌</span><div><div class="ac-name">${nm}</div><div class="ac-addr">${it.display_name.slice(0,50)}…</div></div>`;
+        row.onclick = () => {
+          pickDest(+it.lat, +it.lon, nm);
+          box.style.display='none';
+          document.getElementById('di').value = nm;
+        };
+        box.appendChild(row);
+      });
+      box.style.display = 'block';
+    } catch { toast('검색 중 오류가 발생했습니다'); }
+  }, 380);
+}
+
+/* ════════════════════════════════════════
+   NAVIGATION
+════════════════════════════════════════ */
+function startStop() {
+  navigating ? stopNav() : startNav();
+}
+
+function startNav() {
+  if (!destLat) { toast('먼저 목적지를 설정하세요'); collapseSheet(); return; }
+  navigating=true; elapsed=0; rideDist=0; maxSpeed=0; turnIdx=0; lastPos=null;
+
+  document.getElementById('hud').classList.add('show');
+  document.getElementById('turn').classList.add('show');
+  document.getElementById('cta').classList.add('stop');
+  document.getElementById('cta').innerHTML = '⛔ &nbsp;안내 종료';
+  renderTurn();
+  collapseSheet();
+
+  if (cfg.voice) speak(`경로 안내를 시작합니다. ${TURNS[0].street}`);
+
+  navTick = setInterval(() => {
+    elapsed++;
+    const m = String(Math.floor(elapsed/60)).padStart(2,'0');
+    const s = String(elapsed%60).padStart(2,'0');
+    document.getElementById('h-time').textContent = `${m}:${s}`;
+    if (!gpsOn) {
+      const spd = 12+Math.random()*10;
+      maxSpeed = Math.max(maxSpeed, spd);
+      document.getElementById('h-speed').textContent = spd.toFixed(1);
+      rideDist += spd/3600;
+      document.getElementById('h-dist').textContent = rideDist.toFixed(2);
+    }
+    // Auto-advance turns every 55s (demo)
+    if (elapsed % 55 === 0 && turnIdx < TURNS.length-1) {
+      turnIdx++;
+      renderTurn();
+      if (cfg.voice) speak(TURNS[turnIdx].street);
+    }
+  }, 1000);
+
+  toast('🚲 경로 안내 시작!');
+}
+
+function stopNav() {
+  navigating = false;
+  clearInterval(navTick);
+
+  document.getElementById('hud').classList.remove('show');
+  document.getElementById('turn').classList.remove('show');
+  document.getElementById('cta').classList.remove('stop');
+  document.getElementById('cta').innerHTML = '🚲 &nbsp;경로 안내 시작';
+
+  // Save to history
+  if (rideDist > 0.01) {
+    const avg = rideDist / (elapsed / 3600);
+    const record = {
+      id: Date.now(),
+      date: new Date().toLocaleDateString('ko-KR'),
+      dest: destName || '목적지',
+      dist: rideDist.toFixed(2),
+      time: formatTime(elapsed),
+      avg: avg.toFixed(1),
+      max: maxSpeed.toFixed(1),
+      cal: Math.round(rideDist * 35),
+    };
+    history.unshift(record);
+    if (history.length > 50) history.pop();
+    localStorage.setItem('vn_history', JSON.stringify(history));
+    toast(`라이딩 종료 🏁 ${rideDist.toFixed(2)}km 이동`);
+  } else {
+    toast('안내 종료');
+  }
+
+  expandSheet();
+  if (curTab === 'stats' || curTab === 'hist') renderSheet();
+}
+
+function renderTurn() {
+  const t = TURNS[turnIdx];
+  document.getElementById('t-icon').textContent = t.icon;
+  document.getElementById('t-dist').textContent = t.dist;
+  document.getElementById('t-street').textContent = t.street;
+  document.getElementById('t-nxt').textContent = t.nxt;
+}
+
+/* ════════════════════════════════════════
+   VOICE
+════════════════════════════════════════ */
+function speak(text) {
+  if (!cfg.voice || !('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1;
+  window.speechSynthesis.speak(u);
+}
+
+/* ════════════════════════════════════════
+   TABS & SHEET
+════════════════════════════════════════ */
+function goTab(t) {
+  curTab = t;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  renderSheet();
+  expandSheet();
+}
+
+function toggleSheet() { sheetOpen ? collapseSheet() : expandSheet(); }
+function expandSheet() {
+  sheetOpen = true;
+  document.getElementById('sheet').classList.remove('collapsed');
+  document.getElementById('map-ctrl').style.bottom = '400px';
+}
+function collapseSheet() {
+  sheetOpen = false;
+  document.getElementById('sheet').classList.add('collapsed');
+  document.getElementById('map-ctrl').style.bottom = '130px';
+}
+
+/* ════════════════════════════════════════
+   RENDER SHEET
+════════════════════════════════════════ */
+function renderSheet() {
+  const el = document.getElementById('sheet-body');
+  if      (curTab==='nav')   el.innerHTML = renderNav();
+  else if (curTab==='stats') el.innerHTML = renderStats();
+  else if (curTab==='hist')  el.innerHTML = renderHist();
+  else if (curTab==='set')   el.innerHTML = renderSet();
+}
+
+/* ── NAV TAB ── */
+function renderNav() {
+  const rcards = ROUTES.map(r=>`
+    <div class="route-card ${selRoute===r.id?'sel':''}" onclick="setRoute(${r.id})">
+      <div class="rc-bar" style="background:${r.color}"></div>
+      <div style="flex:1">
+        <div class="rc-name">${r.name}</div>
+        <div class="rc-meta">
+          <span><strong>${r.dist}</strong></span>
+          <span><strong>${r.time}</strong></span>
+          <span>${r.elev}</span>
+        </div>
+      </div>
+      ${selRoute===r.id?'<span class="rc-check">✓</span>':''}
+    </div>`).join('');
+
+  return `
+    <div class="sec-lbl">목적지 검색</div>
+    <div class="input-wrap" style="margin-bottom:14px">
+      <span class="i-icon">🔍</span>
+      <input id="di" class="nav-input" placeholder="목적지 검색 또는 지도 탭"
+        value="${destName}"
+        oninput="onDest(this.value)"
+        onblur="setTimeout(()=>{const b=document.getElementById('ac-box');if(b)b.style.display='none'},250)"
+        autocomplete="off" autocorrect="off" spellcheck="false">
+      <div id="ac-box"></div>
+    </div>
+
+    <div class="sec-lbl">이동 모드</div>
+    <div class="mode-grid">
+      ${[{id:'fastest',i:'⚡',n:'최단',s:'빠른 경로'},
+         {id:'bike',   i:'🚲',n:'자전거도로',s:'안전 우선'},
+         {id:'scenic', i:'🌿',n:'경치',s:'풍경 좋은'}].map(m=>`
+        <button class="mode-btn ${selMode===m.id?'sel':''}" onclick="setMode('${m.id}')">
+          <span class="mi">${m.i}</span><span class="mn">${m.n}</span><span class="ms">${m.s}</span>
+        </button>`).join('')}
+    </div>
+
+    <div class="sec-lbl">경로 선택</div>
+    ${rcards}
+
+    <button id="cta" class="${navigating?'stop':''}" onclick="startStop()">
+      ${navigating?'⛔ &nbsp;안내 종료':'🚲 &nbsp;경로 안내 시작'}
+    </button>
+
+    <div style="margin-top:14px">
+      <div class="sec-lbl">저장된 장소</div>
+      ${SAVED.map(s=>`
+        <div class="saved-item" onclick="goSaved('${s.name}')">
+          <span class="sv-icon">${s.icon}</span>
+          <div><div class="sv-name">${s.name}</div><div class="sv-addr">${s.addr}</div></div>
+        </div>`).join('')}
+    </div>`;
+}
+
+/* ── STATS TAB ── */
+function renderStats() {
+  const last = history[0];
+  const weekDist = history.slice(0,7).reduce((a,r)=>a+parseFloat(r.dist),0);
+  const pts = [28,32,36,30,44,52,48,42,56,62,50,44,48,42,38,34,32,30];
+  const mx = Math.max(...pts);
+  const w=220,h=50;
+  const path = pts.map((v,i)=>`${i?'L':'M'} ${(i/(pts.length-1))*w} ${h-(v/mx)*(h-6)}`).join(' ');
+  const fill = path+` L ${w} ${h} L 0 ${h} Z`;
+
+  return `
+    <div class="sec-lbl">오늘 라이딩</div>
+    <div class="stat-grid">
+      ${[
+        {l:'이동 거리',v:last?last.dist:'0.00',u:'km'},
+        {l:'라이딩 시간',v:last?last.time:'00:00',u:''},
+        {l:'평균 속도',v:last?last.avg:'0.0',u:'km/h'},
+        {l:'최고 속도',v:last?last.max:'0.0',u:'km/h'},
+        {l:'소모 칼로리',v:last?last.cal:'0',u:'kcal'},
+        {l:'주간 누적',v:weekDist.toFixed(1),u:'km'},
+      ].map(s=>`<div class="stat-card">
+        <div class="sc-lbl">${s.l}</div>
+        <div class="sc-val ${s.u==='km/h'?'amber':''}">${s.v}</div>
+        <div class="sc-unit">${s.u}</div>
+      </div>`).join('')}
+    </div>
+
+    <div class="elev-wrap">
+      <div class="sc-lbl">고도 프로파일</div>
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;overflow:visible">
+        <defs>
+          <linearGradient id="eg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#2eff96" stop-opacity=".3"/>
+            <stop offset="100%" stop-color="#2eff96" stop-opacity=".02"/>
+          </linearGradient>
+        </defs>
+        <path d="${fill}" fill="url(#eg)"/>
+        <path d="${path}" stroke="#2eff96" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div style="display:flex;justify-content:space-between;margin-top:6px">
+        ${['0','1km','2km','3km','4km'].map(l=>`<span style="font-family:'DM Mono',monospace;font-size:9px;color:var(--muted)">${l}</span>`).join('')}
+      </div>
+    </div>
+    ${!last?`<p style="font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);text-align:center;padding:12px 0">
+      라이딩을 완료하면 통계가 기록됩니다</p>`:''}`;
+}
+
+/* ── HISTORY TAB ── */
+function renderHist() {
+  if (!history.length) return `
+    <div class="sec-lbl">라이딩 기록</div>
+    <div style="text-align:center;padding:48px 0">
+      <div style="font-size:40px;margin-bottom:12px">🚲</div>
+      <div style="font-family:'DM Mono',monospace;font-size:12px;color:var(--muted)">
+        아직 기록이 없습니다<br>첫 라이딩을 시작해보세요!</div>
+    </div>`;
+
+  return `
+    <div class="sec-lbl">라이딩 기록 (${history.length}건)</div>
+    ${history.map(r=>`
+      <div class="hist-item">
+        <div class="hist-icon">🚲</div>
+        <div style="flex:1">
+          <div class="hist-name">${r.dest}</div>
+          <div class="hist-meta">
+            <span>${r.date}</span>
+            <span><strong style="color:var(--text)">${r.dist}km</strong></span>
+            <span>${r.time}</span>
+            <span>avg ${r.avg}km/h</span>
+          </div>
+        </div>
+        <button class="hist-del" onclick="delHistory(${r.id})" title="삭제">✕</button>
+      </div>`).join('')}
+    <div style="text-align:center;padding:8px 0">
+      <button onclick="clearHistory()"
+        style="background:none;border:1px solid var(--border);border-radius:10px;
+          padding:10px 20px;color:var(--muted);font-family:'DM Mono',monospace;
+          font-size:11px;cursor:pointer;width:100%;letter-spacing:1px">
+        전체 기록 삭제
+      </button>
+    </div>`;
+}
+
+/* ── SETTINGS TAB ── */
+function renderSet() {
+  return `
+    <div class="sec-lbl">앱 설정</div>
+    ${[
+      {k:'voice',    l:'음성 안내',    s:'턴바이턴 음성 안내'},
+      {k:'speedWarn',l:'속도 경고',    s:'20km/h 초과 시 알림'},
+      {k:'autoGps',  l:'자동 GPS',     s:'앱 시작 시 위치 추적'},
+      {k:'autoCenter',l:'자동 화면 이동',s:'라이딩 중 지도 따라가기'},
+    ].map(s=>`
+      <div class="set-row">
+        <div><div class="set-lbl">${s.l}</div><div class="set-sub">${s.s}</div></div>
+        <button class="toggle ${cfg[s.k]?'on':''}" onclick="togCfg('${s.k}',this)"></button>
+      </div>`).join('')}
+    <div class="set-row">
+      <div><div class="set-lbl">지도 스타일</div><div class="set-sub">지도 표시 방식</div></div>
+      <select class="sel-ctrl" onchange="toast('지도 스타일 변경됨')">
+        <option>다크 (기본)</option>
+        <option>일반</option>
+        <option>위성</option>
+      </select>
+    </div>
+    <div class="set-row">
+      <div><div class="set-lbl">거리 단위</div><div class="set-sub">km 또는 마일</div></div>
+      <select class="sel-ctrl" onchange="cfg.unit=this.value;saveCfg()">
+        <option value="km" ${cfg.unit==='km'?'selected':''}>km</option>
+        <option value="mi" ${cfg.unit==='mi'?'selected':''}>mi</option>
+      </select>
+    </div>
+    <div style="text-align:center;padding:24px 0 8px">
+      <div style="font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:5px;color:var(--green)">VELONAV</div>
+      <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);margin-top:4px">v1.0.0 PWA · 자전거 GPS 내비게이션</div>
+      <div style="font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);margin-top:2px">
+        기록 ${history.length}건 저장됨
+      </div>
+    </div>`;
+}
+
+/* ════════════════════════════════════════
+   HELPERS
+════════════════════════════════════════ */
+function setRoute(id) { selRoute=id; renderSheet(); }
+function setMode(m)   { selMode=m;   renderSheet(); }
+function goSaved(name){
+  const s = SAVED.find(x=>x.name===name);
+  if (!s) return;
+  pickDest(s.lat, s.lng, s.name);
+  goTab('nav');
+}
+
+function togCfg(k, btn) {
+  cfg[k] = !cfg[k];
+  btn.classList.toggle('on', cfg[k]);
+  saveCfg();
+  toast(`${cfg[k]?'✅':'❌'} ${btn.closest('.set-row').querySelector('.set-lbl').textContent}`);
+}
+function saveCfg() { localStorage.setItem('vn_cfg', JSON.stringify(cfg)); }
+
+function delHistory(id) {
+  history = history.filter(r=>r.id!==id);
+  localStorage.setItem('vn_history', JSON.stringify(history));
+  renderSheet();
+  toast('기록이 삭제됐습니다');
+}
+function clearHistory() {
+  if (!history.length) return;
+  history = [];
+  localStorage.setItem('vn_history', JSON.stringify(history));
+  renderSheet();
+  toast('전체 기록을 삭제했습니다');
+}
+
+function haversine(la1,lo1,la2,lo2) {
+  const R=6371, d2r=Math.PI/180;
+  const dLa=(la2-la1)*d2r, dLo=(lo2-lo1)*d2r;
+  const a=Math.sin(dLa/2)**2+Math.cos(la1*d2r)*Math.cos(la2*d2r)*Math.sin(dLo/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function formatTime(s) {
+  const h=Math.floor(s/3600), m=Math.floor((s%3600)/60), sc=s%60;
+  return h>0 ? `${h}:${String(m).padStart(2,'0')}:${String(sc).padStart(2,'0')}`
+              : `${String(m).padStart(2,'0')}:${String(sc).padStart(2,'0')}`;
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('show'), 2600);
+}
+
+/* ════════════════════════════════════════
+   PWA INSTALL
+════════════════════════════════════════ */
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  document.getElementById('install-bar').classList.add('show');
+});
+
+document.getElementById('install-btn').onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  const {outcome} = await deferredInstall.userChoice;
+  if (outcome === 'accepted') {
+    toast('🎉 VELONAV가 설치됐습니다!');
+    document.getElementById('install-bar').classList.remove('show');
+  }
+  deferredInstall = null;
+};
+
+window.addEventListener('appinstalled', () => {
+  document.getElementById('install-bar').classList.remove('show');
+  toast('앱 설치 완료!');
+});
+</script>
+</body>
+</html>
